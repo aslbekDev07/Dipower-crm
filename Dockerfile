@@ -1,6 +1,6 @@
 FROM python:3.12-slim
 WORKDIR /app
-COPY server.py marketing.py ./
+COPY server.py marketing.py turso.py ./
 COPY public ./public
 COPY seed ./seed
 RUN mkdir -p /app/data

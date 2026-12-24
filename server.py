@@ -8,11 +8,13 @@ from pathlib import Path
 from urllib.parse import urlsplit, parse_qs, quote
 from uuid import uuid4
 
-import marketing
+import marketing, turso
 ROOT=Path(__file__).resolve().parent
 DB=Path(os.environ.get('DIPOWER_DB', str(ROOT/'data'/'dipower.sqlite3')))
-SECURE=os.environ.get('DIPOWER_SECURE_COOKIE','0')=='1'
-MAX_JSON=5*1024*1024; MAX_UPLOAD=10*1024*1024; SESSION_TTL=12*3600
+VERCEL=bool(os.environ.get('VERCEL'))
+SECURE=os.environ.get('DIPOWER_SECURE_COOKIE','1' if VERCEL else '0')=='1'
+# Vercel rejects request bodies over 4.5 MB.
+MAX_JSON=(4 if VERCEL else 5)*1024*1024; MAX_UPLOAD=(4 if VERCEL else 10)*1024*1024; SESSION_TTL=12*3600
 COLLECTIONS=('accounts','contacts','months','playbook','market','deals','activities','tasks')
 ROLES=('admin','sales','finance','viewer')
 SALES_COLLECTIONS={'accounts','contacts','playbook','market','deals','activities','tasks'}
@@ -32,6 +34,11 @@ class APIError(Exception):
     def __init__(self,status,msg,**extra): self.status=status; self.message=msg; self.extra=extra
 @contextlib.contextmanager
 def connection():
+    if turso.configured():
+        db=turso.Connection()
+        try: yield db
+        finally: db.close()
+        return
     db=sqlite3.connect(DB,timeout=15,isolation_level=None);db.row_factory=sqlite3.Row
     db.execute('PRAGMA foreign_keys=ON'); db.execute('PRAGMA busy_timeout=15000')
     try: yield db
@@ -67,7 +74,7 @@ def audit(db,user_id,action,detail):
     db.execute('INSERT INTO audit_log(user_id,action,detail,created_at) VALUES(?,?,?,?)',(user_id,action,jdump(detail),now()))
 def init_db():
     marketing.bind(APIError,audit)
-    DB.parent.mkdir(parents=True,exist_ok=True)
+    if not turso.configured():DB.parent.mkdir(parents=True,exist_ok=True)
     with connection() as db:
         db.execute('PRAGMA journal_mode=WAL')
         db.executescript('''
@@ -85,6 +92,7 @@ def init_db():
         with transaction(db):
             if not db.execute('SELECT 1 FROM workspace').fetchone():
                 db.execute('INSERT INTO workspace(id,revision,meta) VALUES(1,1,?)',('{}',));write_workspace(db,initial_state())
+    if turso.configured():return
     try: os.chmod(DB,0o600)
     except OSError: pass
 
@@ -97,6 +105,23 @@ def create_user(db,username,display_name,role,pw):
     try: cur=db.execute('INSERT INTO users(username,display_name,role,salt,password_hash,created_at) VALUES(?,?,?,?,?,?)',(username,display_name.strip(),role,salt,hashed,now()))
     except sqlite3.IntegrityError: raise APIError(409,'Username already exists.')
     return cur.lastrowid
+
+def has_admin(db):return db.execute("SELECT 1 FROM users WHERE role='admin' AND active=1").fetchone() is not None
+def add_first_admin(db,username,pw):
+    with transaction(db):
+        if has_admin(db):return
+        uid=create_user(db,username,'DIPOWER Administrator','admin',pw);audit(db,uid,'admin.initialize',{})
+
+_ready=False
+def setup_hosted():
+    """Prepare the database on a serverless host, where main() never runs."""
+    global _ready
+    if _ready:return
+    if not turso.configured():raise APIError(503,'Database is not configured. Set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN.')
+    init_db()
+    with connection() as db:
+        if not has_admin(db):add_first_admin(db,os.environ.get('DIPOWER_ADMIN_USER') or 'admin',os.environ.get('DIPOWER_ADMIN_PASSWORD') or 'superadmin123')
+    _ready=True
 
 def user_info(row): return {k:row[k] for k in ('id','username','display_name','role','active')}
 
@@ -354,21 +379,22 @@ def main():
     if args.backup:
         dest=Path(args.backup);dest.parent.mkdir(parents=True,exist_ok=True)
         if dest.exists():sys.exit('Backup destination already exists; choose new filename.')
-        if dest.resolve()==DB.resolve():sys.exit('Backup must use a different path.')
-        with connection() as src,sqlite3.connect(dest) as dst:src.backup(dst)
+        if turso.configured():turso.backup(dest)
+        else:
+            if dest.resolve()==DB.resolve():sys.exit('Backup must use a different path.')
+            with connection() as src,sqlite3.connect(dest) as dst:src.backup(dst)
         try:os.chmod(dest,0o600)
         except OSError:pass
         print('Database backup created:',dest);return
     with connection() as db:
-        has_admin=db.execute("SELECT 1 FROM users WHERE role='admin' AND active=1").fetchone()
-        if not has_admin:
+        admin_exists=has_admin(db)
+        if not admin_exists:
             username=os.environ.get('DIPOWER_ADMIN_USER','admin');pw=os.environ.get('DIPOWER_ADMIN_PASSWORD')
             if not pw:
                 if not sys.stdin.isatty():sys.exit('No admin configured. Run python server.py --init-admin in a terminal or provide DIPOWER_ADMIN_PASSWORD securely.')
                 print('Create the initial administrator (minimum 12-character password).');username=input('Username [admin]: ').strip() or 'admin';pw=getpass.getpass('Password: ')
                 if pw!=getpass.getpass('Confirm password: '):sys.exit('Passwords do not match.')
-            try:
-                with transaction(db):uid=create_user(db,username,'DIPOWER Administrator','admin',pw);audit(db,uid,'admin.initialize',{})
+            try:add_first_admin(db,username,pw)
             except APIError as e:sys.exit(e.message)
             print('Administrator created:',username)
         elif args.init_admin:print('An active administrator already exists. Use the Users panel to create additional users.')
