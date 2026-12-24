@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DIPOWER enquiry bridge example</title>
+<style>
+    body {
+        font: 15px system-ui;
+        max-width: 590px;
+        margin: 50px auto;
+        padding: 20px;
+        color: #183a4c
+    }
+
+    label {
+        display: block;
+        margin: 12px 0
+    }
+
+    input:not([type=checkbox]),
+    textarea {
+        display: block;
+        width: 100%;
+        padding: 10px;
+        border: 1px solid #cadae0;
+        border-radius: 6px;
+        box-sizing: border-box
+    }
+
+    button {
+        padding: 10px 17px;
+        background: #087c79;
+        color: white;
+        border: 0;
+        border-radius: 6px
+    }
+
+    small {
+        color: #5c7882
+    }
+
+    #result {
+        margin-top: 15px
+    }
+</style>
+<h1>Request a quotation</h1>
+<p>Example integration. Replace the CRM URL and host this file on an allow-listed website before testing.</p><button
+    id="analytics" type="button">Accept optional analytics</button> <button id="withdraw" type="button">Withdraw
+    analytics</button>
+<form id="enquiry"><label>Name<input name="name" required></label><label>Company<input
+            name="company"></label><label>Email<input name="email" type="email" required></label><label>Phone<input
+            name="phone"></label><label>Product / enquiry<textarea name="message"
+            required></textarea></label><label><input type="checkbox" name="contactConsent" required> I agree to be
+        contacted about this enquiry.</label><label><input type="checkbox" name="marketingConsent"> I would also like to
+        receive DIPOWER marketing emails (optional).</label><button type="submit">Request quotation</button>
+    <div id="result" role="status"></div>
+</form>
+<script src="https://crm.your-domain.com/marketing-tracker.js"></script>
+<script>const result = document.getElementById('result'); document.getElementById('analytics').onclick = async () => {try {await DipowerMarketing.consent(true); result.textContent = 'Analytics enabled.'} catch (e) {result.textContent = e.message} }; document.getElementById('withdraw').onclick = () => {DipowerMarketing.consent(false); result.textContent = 'Analytics disabled.'}; document.getElementById('enquiry').onsubmit = async e => {e.preventDefault(); let d = Object.fromEntries(new FormData(e.target).entries()); try {await DipowerMarketing.lead({...d, contactConsent: d.contactConsent === 'on', marketingConsent: d.marketingConsent === 'on'}); result.textContent = 'Thank you, your enquiry was received.'; e.target.reset()} catch (err) {result.textContent = 'Enquiry not sent: ' + err.message} };</script>
+
+</html>

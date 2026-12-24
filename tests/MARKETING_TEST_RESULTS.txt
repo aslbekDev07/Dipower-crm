@@ -1,0 +1,7 @@
+PASS website consent and origin gates, privacy-minimized events, inquiry leads, webhook authentication and deduplication
+PASS signatures and persistent private drafts
+PASS Gmail API adapter with mocked provider (list, read, attachments, labels, send confirmation, account links)
+PASS campaign consent filtering, unsubscribe suppression and duplicate send prevention (mocked Gmail)
+PASS social publish adapters and GA4 data report mapping (mocked providers)
+PASS future integration register and restricted mailbox access
+ALL MARKETING TESTS PASSED (external providers mocked)

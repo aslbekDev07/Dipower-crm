@@ -1,0 +1,14 @@
+dashboard render ok
+accounts render ok
+contacts render ok
+deals render ok
+tasks render ok
+plan render ok
+playbook render ok
+market render ok
+email render ok
+marketing render ok
+documents render ok
+admin render ok
+settings render ok
+Frontend render, forms, numeric logic, merge and role tests passed
